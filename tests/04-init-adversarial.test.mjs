@@ -178,7 +178,7 @@ test('init does not silently swallow a missing --root parent', { skip: SKIP_REAS
 
 // ---------------- path torture: real workspace shape ------------------------
 test('init handles a root with spaces AND parentheses (Program Files (x86) shape)', { skip: SKIP_REASON }, () => {
-  const d = path.join(TMP, 'Program Files (x86)', 'adv space (paren)', 'deepseek-harness');
+  const d = path.join(TMP, 'Program Files (x86)', 'adv space (paren)', 'my-workspace');
   fs.mkdirSync(d, { recursive: true });
   writeUtf8(path.join(d, 'AGENTS.md'), '# AGENTS.md\n\n## 1. x\n');
   const r = runScript(INIT, ['--root', d, '--apply']);

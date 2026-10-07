@@ -3,8 +3,8 @@ tests/.run-logs/
 tests/last-run.json
 
 # 开发期探针脚本 —— 本机专用，不上传。
-# 它们硬编码了私有 scratch 树里的绝对路径（D:\Program Files (x86)\deepseek-harness\_build\...），
-# 公开后在任何别的机器上都无法运行；其结论已记入 tests/README.md 的 provenance 表。
+# 它们硬编码了私有 scratch 树里的绝对路径，公开后在任何别的机器上都无法运行；
+# 其结论已记入 tests/README.md 的 provenance 表。
 tests/probe-*.mjs
 
 # 编辑器 / 操作系统噪音
