@@ -46,7 +46,7 @@ node memory-lint.mjs [--root <dir>] [--budget <chars>] [--json]
 | ID | 检查 | 失败级别 |
 |---|---|---|
 | L1 | 注入层字符数（AGENTS.md + MEMORY.md）≤ budget | error |
-| L2 | `MEMORY.md` ADR 索引条目数 == `memory/decisions.md` 中 ADR 数 | error |
+| L2 | `MEMORY.md` ADR 索引条目数 == `memory/decisions.md` 中 ADR 数（索引行支持区间 `NNNN-NNNN`，展开为集合后校验） | error |
 | L3 | ADR 编号唯一 | error |
 | L4 | `MEMORY.md` 与 `memory/` 中 `§N` 引用可解析 | error |
 | L5 | `sessions/` 文件名符合 `YYYY-MM-DD-<harness>-<NNNN>.md` | warn |

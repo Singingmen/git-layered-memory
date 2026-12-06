@@ -43,7 +43,7 @@ const HELP = `memory-lint —— 记忆系统体积与一致性闸门
 
 检查项:
   L1  注入层码点数 (AGENTS.md + MEMORY.md) <= budget
-  L2  MEMORY.md 与 memory/decisions.md 的 ADR 集合一致（双向）
+  L2  MEMORY.md 与 memory/decisions.md 的 ADR 集合一致（双向；索引行支持区间 NNNN-NNNN）
   L3  ADR 编号唯一、四位制、无跳号
   L4  §N 与 §N-M 引用可解析（§N 章节必须存在）
   L5  sessions/ 文件名符合 YYYY-MM-DD-<harness>-<NNNN>[-n].md   [warn]
@@ -195,6 +195,7 @@ function collectSectionRefs(text) {
 function collectIndex(text) {
   const nums = new Set();
   const malformed = [];
+  let rangeRows = 0;
   const lines = text.split('\n');
 
   // 先定位「ADR 索引表」的表头行，只在该表范围内解析。
@@ -221,6 +222,21 @@ function collectIndex(text) {
     if (first.trim() === '') continue;
 
     const cleaned = first.replace(/[`*_\s]/g, '');
+    // 区间行：`| 0001-0192 |（说明）|` —— 折叠历史索引段；展开为集合后参与 L2 双向校验。
+    // 宽松捕获 \d{1,4}：给「非四位 / 反向」的区间一个专属诊断（hint），而非通用 malformed 消息。
+    const range = /^(\d{1,4})-(\d{1,4})$/.exec(cleaned);
+    if (range) {
+      if (range[1].length !== 4 || range[2].length !== 4 || Number(range[1]) > Number(range[2])) {
+        malformed.push({ line: i + 1, text: line.trim().slice(0, 60),
+          hint: `区间行须为 NNNN-NNNN 且起号 ≤ 止号（收到 \`${cleaned}\`）` });
+      } else {
+        for (let n = Number(range[1]); n <= Number(range[2]); n++) {
+          nums.add(String(n).padStart(4, '0'));
+        }
+        rangeRows++;
+      }
+      continue;
+    }
     const m = /^(?:ADR-?)?(\d{1,4})$/i.exec(cleaned);
     if (m) {
       nums.add(String(Number(m[1])).padStart(4, '0'));
@@ -238,7 +254,7 @@ function collectIndex(text) {
       if (m2) nums.add(m2[1]);
     }
   }
-  return { nums, malformed };
+  return { nums, malformed, rangeRows };
 }
 
 /** 兼容旧名（内部使用处已改用 collectIndex） */
@@ -296,6 +312,7 @@ function runChecks(root, budget) {
     adrInDecisions: dec.valid.length,
     adrUniqueInDecisions: decNums.size,
     adrIndexMalformed: memIdx.malformed.length,
+    adrIndexRangeRows: memIdx.rangeRows,
   });
 
   // ---- L2 双向集合一致 ----
@@ -304,7 +321,9 @@ function runChecks(root, budget) {
   for (const bad of memIdx.malformed) {
     add('error', 'L2',
       `ADR 索引行无法识别（MEMORY.md 第 ${bad.line} 行）: ${bad.text} —— `
-      + `索引表第一列须为编号，推荐裸四位 \`| 0001 |\`（也接受 \`ADR-0001\` / \`1\` / 带反引号）`);
+      + (bad.hint
+        ? bad.hint
+        : `索引表第一列须为编号，推荐裸四位 \`| 0001 |\`（也接受 \`ADR-0001\` / \`1\` / 带反引号 / 区间 \`0001-0192\`）`));
   }
 
   if (decText === null) {

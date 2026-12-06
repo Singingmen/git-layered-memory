@@ -454,3 +454,76 @@ test('lint on a real-memory copy reports exactly the § refs that genuinely dang
     + `  lint reported:    ${lintSet.join(',') || '(none)'}`,
   );
 });
+
+// --- L2: range index rows (`| 0001-0192 | … |`) --------------------------------
+// 引入原因（真实工作区 2026-12-06）：193 条零信息空标题索引行把注入层顶到预算上限
+// （14980/15000）。区间行把连续编号段折成一行，展开为集合后仍参与 L2 双向校验
+// —— 语义不变（集合仍必须全等），表达变便宜（O(条数×行宽) → O(区间数×行宽)）。
+
+/** 手写含区间行的索引表（memoryDoc 的 indexRows 只产逐行形态）。 */
+function rangeMemoryDoc(rangeLines) {
+  const parts = [
+    '# MEMORY.md —— fixture',
+    '',
+    '## 4. 决策日志（ADR）',
+    '',
+    '| 编号 | 标题 |',
+    '|---|---|',
+    ...rangeLines,
+    '',
+    '## 7. 当前状态与下一步',
+    '',
+  ];
+  return parts.join('\n') + '\n';
+}
+
+const nAdrs = (n) => Array.from({ length: n }, (_, i) => ({ n: i + 1 }));
+
+test('lint L2: a range row `| 0001-0010 |` expands to the full set and passes', { skip: SKIP_REASON }, () => {
+  const d = fixtureRoot('l2range-ok');
+  writeUtf8(path.join(d, 'MEMORY.md'), rangeMemoryDoc(['| 0001-0010 |（折叠段）|']));
+  writeUtf8(path.join(d, 'memory', 'decisions.md'), decisionsDoc(nAdrs(10)));
+  const r = runScript(LINT, ['--root', d, '--json']);
+  assert.equal(r.status, 0, `range row must pass when decisions holds the full set; exit ${r.status}\n${r.combined.slice(0, 800)}`);
+  const j = JSON.parse(r.stdout);
+  assert.equal(j.stats.adrUniqueInMemory, 10, 'range must expand to all 10 ids, not count as 1');
+  assert.equal(j.stats.adrIndexRangeRows, 1, 'exactly one range row should be reported');
+  assert.equal(j.summary.errors, 0);
+});
+
+test('lint L2: range + per-row overlap unions cleanly (no double-count, no false L3)', { skip: SKIP_REASON }, () => {
+  const d = fixtureRoot('l2range-mix');
+  writeUtf8(path.join(d, 'MEMORY.md'), rangeMemoryDoc(['| 0001-0020 |（折叠段）|', '| 0015 | 重叠的逐行 |']));
+  writeUtf8(path.join(d, 'memory', 'decisions.md'), decisionsDoc(nAdrs(20)));
+  const r = runScript(LINT, ['--root', d, '--json']);
+  assert.equal(r.status, 0, `overlap must union into a Set, not double-count; exit ${r.status}\n${r.combined.slice(0, 800)}`);
+  const j = JSON.parse(r.stdout);
+  assert.equal(j.stats.adrUniqueInMemory, 20);
+});
+
+test('lint L2: reversed range `| 0100-0001 |` fails with a range-specific hint', { skip: SKIP_REASON }, () => {
+  const d = fixtureRoot('l2range-rev');
+  writeUtf8(path.join(d, 'MEMORY.md'), rangeMemoryDoc(['| 0100-0001 |（写反了）|']));
+  writeUtf8(path.join(d, 'memory', 'decisions.md'), decisionsDoc([{ n: 1 }]));
+  const r = runScript(LINT, ['--root', d]);
+  assert.equal(r.status, 1);
+  assert.match(r.combined, /区间行须为 NNNN-NNNN 且起号 ≤ 止号/, `should name the range rule, not the generic message\n${r.combined.slice(0, 800)}`);
+});
+
+test('lint L2: non-4-digit range `| 001-020 |` gets the range hint, not the generic message', { skip: SKIP_REASON }, () => {
+  const d = fixtureRoot('l2range-width');
+  writeUtf8(path.join(d, 'MEMORY.md'), rangeMemoryDoc(['| 001-020 |（宽度不对）|']));
+  writeUtf8(path.join(d, 'memory', 'decisions.md'), decisionsDoc([{ n: 1 }]));
+  const r = runScript(LINT, ['--root', d]);
+  assert.equal(r.status, 1);
+  assert.match(r.combined, /区间行须为 NNNN-NNNN/, `hint should mention the range rule\n${r.combined.slice(0, 800)}`);
+});
+
+test('lint L2: range expanding beyond decisions.md still fails bidirectionally', { skip: SKIP_REASON }, () => {
+  const d = fixtureRoot('l2range-over');
+  writeUtf8(path.join(d, 'MEMORY.md'), rangeMemoryDoc(['| 0001-0099 |（展开 99 个）|']));
+  writeUtf8(path.join(d, 'memory', 'decisions.md'), decisionsDoc(nAdrs(10)));
+  const r = runScript(LINT, ['--root', d]);
+  assert.equal(r.status, 1, 'range expansion must NOT silently shrink the required set');
+  assert.match(r.combined, /ADR-0050 在 MEMORY\.md 但不在 decisions\.md/, 'mid-range gaps are exact per-id errors');
+});
